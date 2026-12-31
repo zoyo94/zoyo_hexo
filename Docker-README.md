@@ -35,6 +35,8 @@ docker run -d \
   zoyo94/zoyo_hexo:latest
 ```
 
+> 镜像已内置完整依赖（`node_modules/`）与 `pm2`、`hexo-cli`，无需手动执行 `npm install`。
+
 ### 2. 🏗️ Docker Compose 黄金配置 (推荐)
 
 使用 `docker-compose.yml` 可以更优雅地管理您的持久化数据和主题配置：
