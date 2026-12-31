@@ -37,3 +37,6 @@ css/*.map
 # 编辑器默认媒体目录（source/IMG -> source/_posts/IMG）：忽略上传的媒体文件，保留占位
 Hexo-app/blog/source/_posts/IMG/*
 !Hexo-app/blog/source/_posts/IMG/.gitkeep
+
+# 升级脚本自动备份
+Hexo-app/blog/.upgrade-backup/

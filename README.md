@@ -261,6 +261,23 @@ npm run server                      # 仅启动 Hexo（4000）
 
 ---
 
+### 依赖自动升级
+
+```bash
+cd Hexo-app/blog
+npm run upgrade:check              # 只检查可升级项（不改任何文件）
+npm run upgrade                    # 升级 + 自动验证，任一步失败自动回滚
+node tools/upgrade.mjs --major     # 允许 md-editor-rt 跨主版本（默认只升同主版本）
+node tools/upgrade.mjs --no-rt     # 跳过 md-editor-rt
+```
+
+- **自动升级范围**：`hexo`、`hexo-theme-butterfly`、`hexo-*` 插件以及后端依赖（express / multer / tar / winston / cors 等）升到 npm registry 最新版；`md-editor-rt` 更新 `source/md-editor-rt/index.html` importmap 中 esm.sh 的版本号。
+- **不自动升级**：`source/md_editor`（经典 Editor.md，上游长期停更，按约定保持原样）；`vendor/hexo-renderer-markdown-it-plus`（本地补丁版，仅在上游有新版时提示，不自动替换）。
+- **自动验证**：`npm audit`；`hexo clean + generate` 产物数量与关键页面/上传映射检查；临时文章媒体相对路径渲染探针（确认 `scripts/media-relative-path.js` 仍生效）；`md-editor-rt` 导出符号（`MdEditor` / `DropdownToolbar`）与 esm.sh 可达性检查。
+- **回滚**：每次升级前把 `package.json`、`package-lock.json`、`source/md-editor-rt/index.html` 备份到 `Hexo-app/blog/.upgrade-backup/<时间>/`（保留最近 5 份），验证失败时自动恢复并 `npm ci` + 重新构建。
+
+---
+
 ## ❓ 常见问题
 
 **Q1：本地 `node start.js` 提示依赖缺失？**

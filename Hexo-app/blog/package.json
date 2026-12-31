@@ -9,7 +9,9 @@
     "server": "hexo server",
     "init-all": "npm install && npm start",
     "start": "pm2 start ecosystem.config.js",
-    "check": "npm run clean && npm run build"
+    "check": "npm run clean && npm run build",
+    "upgrade": "node tools/upgrade.mjs",
+    "upgrade:check": "node tools/upgrade.mjs --check"
   },
   "hexo": {
     "version": "8.1.2"
