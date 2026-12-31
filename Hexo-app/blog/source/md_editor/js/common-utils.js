@@ -77,16 +77,33 @@ class CommonUtils {
     /**
      * 生成 Markdown 图片链接 - 统一实现
      */
+    /**
+     * 把媒体路径统一成站点相对路径（不带前导 / 或 ./），与后端保存/导出 tgz 的相对路径一致
+     *   ('./IMG/', 'a.png') -> 'IMG/a.png'；('./测试/a.png') -> '测试/a.png'
+     */
+    static toSiteRelativeMediaPath(destinationOrPath, filename) {
+        const clean = (s) => String(s == null ? '' : s).replace(/\\/g, '/');
+        let p;
+        if (filename !== undefined && filename !== null) {
+            const dir = clean(destinationOrPath).replace(/^\.?\//, '').replace(/\/+$/, '');
+            const file = clean(filename).replace(/^\/+/, '');
+            p = dir ? `${dir}/${file}` : file;
+        } else {
+            p = clean(destinationOrPath).replace(/^\.?\//, '').replace(/^\/+/, '');
+        }
+        return p.replace(/^\/+/, '');
+    }
+
     static generateMarkdownImage(altText, imagePath) {
-        // 对路径进行编码，但保留可读性
-        const encodedPath = imagePath.split('/').map(segment => {
-            // 只对特殊字符进行编码，保留中文字符
+        // 生成站点相对路径（不带前导 /）：md 导出 tgz 保持相对路径，编辑器预览按 uploads base 解析
+        const relativePath = CommonUtils.toSiteRelativeMediaPath(imagePath);
+        // 对路径进行编码，但保留可读性（保留原实现行为）
+        const encodedPath = relativePath.split('/').map(segment => {
             return encodeURIComponent(segment)
                 .replace(/%2E/g, '.')  // 保留点号
                 .replace(/%2D/g, '-')  // 保留连字符
                 .replace(/%5F/g, '_'); // 保留下划线
         }).join('/');
-        
         // 清理 alt 文本，移除可能影响 Markdown 的字符
         const cleanAltText = altText.replace(/[[\]]/g, '').replace(/[()]/g, '');
         
@@ -102,13 +119,13 @@ class CommonUtils {
         
         filenames.forEach((filename) => {
             const fileExt = filename.split('.').pop().toLowerCase();
-            const imagePath = destination.replace('./', '');
+            const mediaUrl = CommonUtils.toSiteRelativeMediaPath(destination, filename);
             
             if (VIDEO_EXTENSIONS.includes(fileExt)) {
-                markdown += `\n<video src="/${imagePath}${filename}" controls="controls" width="500" height="300"></video>\n`;
+                markdown += `\n<video src="${mediaUrl}" controls="controls" width="500" height="300"></video>\n`;
             } else {
                 const filenameWithoutExt = filename.split('.')[0];
-                markdown += `\n![${filenameWithoutExt}](/${imagePath}${filename})\n`;
+                markdown += `\n![${filenameWithoutExt}](${mediaUrl})\n`;
             }
         });
         
@@ -121,7 +138,8 @@ class CommonUtils {
     static generateVideoMarkdown(filenames, destination) {
         let markdown = '';
         filenames.forEach(filename => {
-            markdown += `<video src="${destination}${filename}" controls="controls" width="500" height="300"></video>\n`;
+            const mediaUrl = CommonUtils.toSiteRelativeMediaPath(destination, filename);
+            markdown += `<video src="${mediaUrl}" controls="controls" width="500" height="300"></video>\n`;
         });
         return markdown;
     }
@@ -133,7 +151,8 @@ class CommonUtils {
         let markdown = '';
         filenames.forEach(filename => {
             const filenameWithoutExt = filename.split('.')[0];
-            markdown += `![${filenameWithoutExt}](${destination}${filename})\n`;
+            const mediaUrl = CommonUtils.toSiteRelativeMediaPath(destination, filename);
+            markdown += `![${filenameWithoutExt}](${mediaUrl})\n`;
         });
         return markdown;
     }

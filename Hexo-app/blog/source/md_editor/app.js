@@ -539,7 +539,9 @@ app.post('/upimg', uploadImg.array('image'), async (req, res, next) => {
         // 设置处理状态为“正在上传图片”
         setProcessingStatus(true, 'uploading_images');
 
-        const customDestination = req.body.destination || './';
+        const rawDestination = req.body.destination || './';
+        // 统一目录末尾斜杠，避免 RT 端传 'IMG'/'标题' 时拼接出 'IMGxxx.png' 这种错误路径
+        const customDestination = rawDestination.endsWith('/') ? rawDestination : `${rawDestination}/`;
         const targetDir = validateSafePath(path.join(CONFIG.WORK_DIR, customDestination.replace(/^\.\//, '')));
         const imagePaths = [];
         const filenames = [];
@@ -897,7 +899,7 @@ app.post('/save_md', async (req, res, next) => {
                             logger.info(`📍 视频已在目标位置，无需移动: ${videoPath}`);
                             // 文件已在正确位置，但仍需要更新路径格式
                             const escapedVideoPath = videoPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                            finalContent = finalContent.replace(new RegExp(`src="${escapedVideoPath}"`, 'g'), `src="${videoFileName}"`);
+                            finalContent = finalContent.replace(new RegExp(`src="${escapedVideoPath}"`, 'g'), `src="${baseName}/${videoFileName}"`);
                         } else {
                             try {
                                 await fs.promises.access(sourceVideoPath); // 检查源文件是否存在
@@ -906,9 +908,9 @@ app.post('/save_md', async (req, res, next) => {
 
                                 // 只有当移动成功时才更新内容中的路径
                                 const escapedVideoPath = videoPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                                finalContent = finalContent.replace(new RegExp(`src="${escapedVideoPath}"`, 'g'), `src="${videoFileName}"`);
+                                finalContent = finalContent.replace(new RegExp(`src="${escapedVideoPath}"`, 'g'), `src="${baseName}/${videoFileName}"`);
 
-                                logger.info(`✅ 视频已移动并更新路径: ${videoPath} -> ${videoFileName}`);
+                                logger.info(`✅ 视频已移动并更新路径: ${videoPath} -> ${baseName}/${videoFileName}`);
                                 logger.info(`   文件位置: ${getRelativePath(sourceVideoPath)} -> ${getRelativePath(targetVideoPath)}`);
                             } catch (error) {
                                 if (error.code === 'ENOENT') {

@@ -466,10 +466,11 @@ async function handleImgSelectChange() {
     let markdown;
     if (VIDEO_EXTENSIONS.includes(fileExt)) {
         // 视频文件使用简洁的 HTML video 标签格式，包含完整路径
-        markdown = `<video src=\"${state.destination}${imgFilename}\" controls=\"controls\" width=\"500\" height=\"300\"></video>\n`;
+        const mediaUrl = CommonUtils.toSiteRelativeMediaPath(state.destination, imgFilename);
+        markdown = `<video src=\"${mediaUrl}\" controls=\"controls\" width=\"500\" height=\"300\"></video>\n`;
     } else {
         // 图片文件使用标准 markdown 格式
-        markdown = `![${filenameWithoutExt}](${state.destination}${imgFilename})\n`;
+        markdown = `![${filenameWithoutExt}](${mediaUrl})\n`;
     }
     
     // 使用短延迟确保编辑器已准备好接收内容
@@ -1384,8 +1385,8 @@ window.buildOptions = (treeData, parentNode, fileType) => {
                     if (child.name.endsWith('.md') && child.name !== 'cache') {
                         shouldAddItem = true;
                     }
-                } else {
-                    // 对于所有其他下拉列表（例如 img-select, directory-select），接受所有正确类型的项目
+                } else if (!child.name.startsWith('.')) {
+                    // 对于所有其他下拉列表（例如 img-select, directory-select），接受所有正确类型的项目（忽略 .gitkeep 等隐藏占位文件）
                     shouldAddItem = true;
                 }
             }

@@ -25,19 +25,29 @@ export class FileManager {
     /**
      * 生成 Markdown 图片/视频链接
      */
-    generateMarkdownImage(altText, imagePath) {
-        let fullImagePath;
-        if (imagePath.includes('/')) {
-            fullImagePath = `./${imagePath}`;
-        } else {
-            const folder = window.appState ? window.appState.getCurrentMediaFolder() : 'IMG';
-            fullImagePath = imagePath.startsWith(folder)
-                ? `./${folder}/${imagePath.substring(folder.length)}`
-                : `./${folder}/${imagePath}`;
+    /**
+     * 统一把媒体路径转成站点相对路径（不带前导 / 或 ./），与后端保存/导出 tgz 的相对路径一致
+     *   './IMG/a.png' | 'IMG/a.png' | '/IMG/a.png' => 'IMG/a.png'
+     *   纯文件名 'a.png' => '<当前媒体文件夹>/a.png'
+     */
+    toSiteRelativeMediaUrl(filePath) {
+        let p = String(filePath == null ? '' : filePath).trim().replace(/\\/g, '/');
+        p = p.replace(/^\.?\//, '').replace(/^\/+/, '');
+        if (!p.includes('/')) {
+            const folder = String(window.appState ? window.appState.getCurrentMediaFolder() : 'IMG')
+                .replace(/^\.?\//, '').replace(/\/+$/, '');
+            p = folder ? `${folder}/${p}` : p;
         }
+        return p.replace(/^\/+/, '');
+    }
 
-        const cleanAlt = altText.replace(/[[\]()]/g, '');
-        const ext = imagePath.toLowerCase().split('.').pop();
+    /**
+     * 生成 Markdown 图片/视频链接（站点相对路径；保存后与 tgz 导出路径一致）
+     */
+    generateMarkdownImage(altText, imagePath) {
+        const fullImagePath = this.toSiteRelativeMediaUrl(imagePath);
+        const cleanAlt = String(altText == null ? '' : altText).replace(/[[\]()]/g, '');
+        const ext = String(imagePath || '').toLowerCase().split('.').pop();
         const videoExts = ['mp4', 'webm', 'ogg', 'avi', 'mov', 'wmv', 'flv', 'mkv'];
 
         return videoExts.includes(ext)
@@ -284,6 +294,8 @@ export class FileManager {
                 const files = [];
                 const folders = [];
                 (raw.children || []).forEach(item => {
+                    // 忽略隐藏占位文件（如 .gitkeep），避免出现在各类下拉列表中
+                    if (!item || !item.name || item.name.startsWith('.')) return;
                     const entry = { name: item.name, path: `${norm}/${item.name}` };
                     if (item.type === 'file') files.push(entry);
                     else if (item.type === 'directory') folders.push(entry);

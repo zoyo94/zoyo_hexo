@@ -215,8 +215,25 @@
             return null;
         }
 
+        // 将 front-matter 的 title 同步为最终使用的标题（新建文件时避免保留 cache/Untitled）
+        function setFrontMatterTitle(content, title) {
+            if (typeof content !== 'string') return content;
+            const titleLine = `title: ${title}`;
+            const fm = content.match(/^(\s*---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/);
+            if (fm) {
+                let block = fm[2];
+                if (/^title:.*$/m.test(block)) {
+                    block = block.replace(/^title:.*$/m, titleLine);
+                } else {
+                    block = titleLine + '\n' + block;
+                }
+                return content.slice(0, fm.index) + fm[1] + block + fm[3] + content.slice(fm.index + fm[0].length);
+            }
+            return `---\n${titleLine}\n---\n\n${content}`;
+        }
+
         async function handSave() {
-            const content = mdEditor.getMarkdown();
+            let content = mdEditor.getMarkdown();
             if (!content) {
                 showMessage('编辑器内容为空，无法保存。', 'error');
                 return;
@@ -238,6 +255,8 @@
 
                 const sanitizedName = sanitizeFilenameForSave(title);
                 fileName = `${sanitizedName}.md`;
+                // 同步 front-matter 标题，避免保存后文章标题仍是 cache/Untitled
+                content = setFrontMatterTitle(content, title);
 
                 // 1. Save the .md file to the root directory. Pass CONFIG.ORIGINAL_DIR to the server.
                 const saveResult = await saveContent(fileName, CONFIG.ORIGINAL_DIR, content, false);
@@ -291,9 +310,14 @@
                 // 保存现有文件的逻辑
                 const oldFile = state.currentFilename;
                 const oldTitle = oldFile.replace(/\.md$/, '');
-                const newTitle = extractTitleFromMarkdown(content) || oldTitle;
+                const extractedTitle = extractTitleFromMarkdown(content);
+                const newTitle = extractedTitle || oldTitle;
                 const newFile = newTitle + '.md';
                 const oldFilename = oldFile + (oldFile.endsWith('.md') ? '' : '.md');
+                // front-matter 标题无效（缺失/cache/Untitled）时，按文件名补全标题
+                if (!extractedTitle) {
+                    content = setFrontMatterTitle(content, newTitle);
+                }
 
                 // 执行带重命名支持的保存
                 const saveResult = await saveContent(newFile, CONFIG.ORIGINAL_DIR, content, false, oldFilename);

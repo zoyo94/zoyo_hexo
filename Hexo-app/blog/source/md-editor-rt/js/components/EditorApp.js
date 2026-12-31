@@ -92,7 +92,8 @@ export function App() {
         try {
             const result = await window.fileManager.handleImageUpload(files, destination);
             if (result.success) {
-                callback(result.imagePaths);
+                // 回调给 md-editor-rt 的 URL 统一为站点根绝对路径
+                callback(result.imagePaths.map(p => window.fileManager.toSiteRelativeMediaUrl(p)));
                 window.simpleCacheUI?.showToast('✅ 图片上传成功', 'success');
                 window.appState?.onStateChange();
             } else {

@@ -310,7 +310,7 @@ if (window.mdEditorRtAppInitialized) {
     };
 
     window.handSave = async () => {
-        const content = window.getEditorContent ? window.getEditorContent() : '';
+        let content = window.getEditorContent ? window.getEditorContent() : '';
         if (!content) {
             window.showMessage('❌ 保存失败: 内容为空', 'error');
             return;
@@ -331,6 +331,9 @@ if (window.mdEditorRtAppInitialized) {
                 }
             }
             
+            // 同步 front-matter 标题，避免保存后文章标题仍是 cache/Untitled
+            content = window.setFrontMatterTitle(content, title);
+
             // 如果title是cache，直接保存为cache，不创建文件夹，不加.md后缀
             if (title === 'cache') {
                 const saveResult = await window.fileManager.saveContent('cache', content, false, '.');
@@ -530,6 +533,23 @@ if (window.mdEditorRtAppInitialized) {
         }
         
         return safeName;
+    };
+
+    // 将 front-matter 的 title 同步为最终使用的标题（新建文件时避免保留 cache/Untitled）
+    window.setFrontMatterTitle = (content, title) => {
+        if (typeof content !== 'string') return content;
+        const titleLine = `title: ${title}`;
+        const fm = content.match(/^(\s*---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/);
+        if (fm) {
+            let block = fm[2];
+            if (/^title:.*$/m.test(block)) {
+                block = block.replace(/^title:.*$/m, titleLine);
+            } else {
+                block = titleLine + '\n' + block;
+            }
+            return content.slice(0, fm.index) + fm[1] + block + fm[3] + content.slice(fm.index + fm[0].length);
+        }
+        return `---\n${titleLine}\n---\n\n${content}`;
     };
 
     // 辅助函数：从 Markdown 内容中提取 title
