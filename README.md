@@ -55,7 +55,7 @@
 | **tar** | `8.2.3`（gzip 打包导出） |
 | **winston** | `3.19.0`（后端日志） |
 | **经典编辑器** | Editor.md `v1.5.0`（`editormd.min.js`） |
-| **RT 编辑器** | `md-editor-rt@6.0.1`（esm.sh importmap 加载） |
+| **RT 编辑器** | `md-editor-rt@6.5.6`（esm.sh importmap 加载） |
 
 > 运行环境要求 Node.js >= 20.19.0。旧版本 Node（如 14/16/18）无法保证兼容，请先升级。
 
@@ -65,14 +65,15 @@
 
 ### 1. 🐳 Docker 部署 (推荐)
 
-支持 X86 与 ARM64 (v8) 架构一键上线：
+`latest` 为多架构镜像（`linux/amd64` + `linux/arm64` 的 OCI index），`docker pull` 会按当前机器架构自动选择，无需区分架构 tag：
 
 ```bash
 docker run -d \
   -p 4000:4000 -p 3001:3001 \
   --name zoyo_hexo \
-  zoyo94/zoyo_hexo:latest \
-  sh -c "pm2 start ecosystem.config.js && tail -f /dev/null"
+  --restart always \
+  -v ./MD_files:/Hexo-app/blog/source/_posts \
+  zoyo94/zoyo_hexo:latest
 ```
 
 #### Docker Compose 配置：
@@ -82,6 +83,7 @@ services:
     zoyo_hexo:
         stdin_open: true
         tty: true
+        restart: always
         ports:
             - 4000:4000
             - 3001:3001
@@ -91,10 +93,19 @@ services:
             - ./_config.yml:/Hexo-app/blog/_config.yml
             - ./MD_files:/Hexo-app/blog/source/_posts
         image: zoyo94/zoyo_hexo:latest
-        command: ["sh", "-c", "pm2 start ecosystem.config.js && while true; do sleep 30; done"]
 ```
 
-> 镜像基于 `node:20-alpine`，已内置完整依赖（`node_modules/`）、`pm2` 与 `hexo-cli`，**无需手动执行 `npm install`**。
+> 镜像基于 `node:20-alpine`（Node 20.20.2），已内置完整依赖（`node_modules/`）、`pm2` 与 `hexo-cli`，**无需手动执行 `npm install`**，默认启动命令即 `pm2-runtime ecosystem.config.js`（无需覆盖 `command`）。
+>
+> **只挂载 `_posts` 与两个配置文件**：不要把整个 `/Hexo-app/blog/source` 挂进容器（会遮住镜像内的 `md_editor/`、`md-editor-rt/`、`source/IMG` 软链、`scripts/` 等新版文件，升级后编辑器还是旧版），也不要把空目录挂到 `/Hexo-app/blog/node_modules`（会遮住镜像内依赖）。
+
+#### 升级镜像：
+
+```bash
+docker compose pull && docker compose up -d        # 或 docker pull zoyo94/zoyo_hexo:latest 后重建容器
+```
+
+> 重建后首次启动 Hexo 8 需要重新渲染全站，约 30–60 秒后 4000 端口才就绪（期间访问 4000 短暂 502 属正常），`docker logs <容器名>` 出现 `Hexo is running at http://localhost:4000/` 即完成。
 
 ### 2. 💻 本地运行 (开发者模式)
 
@@ -138,15 +149,18 @@ npm start                 # 等价于 pm2 start ecosystem.config.js
 
 | 项目 | 经典版（`/md_editor/`） | RT 版（`/md-editor-rt/`） |
 | :--- | :--- | :--- |
-| 核心 | Editor.md v1.5.0（`editormd.min.js`） | `md-editor-rt@6.0.1` |
+| 核心 | Editor.md v1.5.0（`editormd.min.js`） | `md-editor-rt@6.5.6` |
 | 后端地址 | `http://<当前主机>:3001` | `http://<当前主机>:3001` |
 | 资源基址 | `<base>` 运行时指向 `./public/uploads/` | `<base>` 运行时指向 `./public/uploads/` |
 | 新建模板 | 标题/日期/分类/标签 front-matter | 同左，支持同步日期与分类模板 |
 
 **文件存放与链接规则（重要）**：
 
-- 编辑器上传/保存的 Markdown 与附件统一存放在 `source/md_editor/public/uploads/`（该目录为指向 `source/_posts` 的符号链接）；RT 版使用同一后端。
-- 编辑器插入的图片/视频链接是**站点根绝对路径**（如 `/IMG/xxx.png`、`/<文章名>/xxx.png`），配合 `_config.yml` 的 `post_asset_folder: true`、`marked.prependRoot: true`、`marked.postAsset: true` 由 Hexo 按 permalink 解析——即**文件链接按 Hexo 访问路径生成，而不是 md 原始相对路径**。
+- 编辑器上传/保存的 Markdown 与附件统一存放在 `source/md_editor/public/uploads/`（该目录为指向 `source/_posts` 的符号链接）；RT 版使用同一后端，其预览目录 `source/md-editor-rt/public/uploads` 同样软链到 `source/_posts`。
+- `source/IMG -> _posts/IMG`：`IMG` 是编辑器默认的媒体目录（上传时可切换 `destination`）。
+- 编辑器插入并写入 `.md` 的图片/视频链接是**站点相对路径**（如 `IMG/xxx.png`、`<文章名>/xxx.png`），不带前导 `/`；这样 md 与资源目录一起移动、导出 `.tar.gz` 后仍然可用。
+- 保存时后端会把视频引用统一重写为 `<文章名>/<文件名>`，并把媒体文件移动到文章同名目录；新建文章会同步 front-matter 的 `title`。
+- Hexo 渲染阶段由 `scripts/media-relative-path.js`（`after_post_render` 过滤器）把 `<img>/<video>/<source>/<audio>` 的 `src`/`poster` 相对路径改写成站点根绝对路径（`/<文章名>/xxx.png`），裸文件名与外部链接保持原样——所以**页面显示正常，而 md 源文件保持相对路径**。
 - 编辑器内预览资源时，`<base>` 指向 `./public/uploads/`，经 Hexo 静态服务读取 `public/` 下对应文件；因此 `_config.yml` 的 `exclude` **不会**排除 `md_editor/public/**` 与 `md-editor-rt/public/**`。
 - 自动保存默认间隔为 **3600 秒**（`source/md_editor/index.html` 中 `DEFAULT_AUTOSAVE_INTERVAL`，可按需调整）。
 
@@ -220,8 +234,13 @@ zoyo_hexo/
     ├── ecosystem.config.js        # PM2 进程配置
     ├── vendor/
     │   └── hexo-renderer-markdown-it-plus/   # 本地补丁版渲染器（适配 markdown-it 15）
+    ├── scripts/
+    │   └── media-relative-path.js           # Hexo 渲染层：媒体相对路径 → 站点根绝对路径
+    ├── tools/
+    │   └── upgrade.mjs                      # 依赖自动升级脚本（npm run upgrade）
     └── source/
-        ├── _posts/                # 文章与文章资源
+        ├── _posts/                # 文章与文章资源（IMG/ 为默认媒体目录）
+        ├── IMG -> _posts/IMG      # 默认媒体目录软链
         ├── md_editor/             # 经典版编辑器 + 后端 app.js
         └── md-editor-rt/          # RT 编辑器
 ```
@@ -253,6 +272,8 @@ npm audit --registry=https://registry.npmjs.org   # 漏洞审计（npmmirror 不
 npm run clean                       # 清理 public/ 与 db.json
 npm run build                       # 生成静态站点
 npm run server                      # 仅启动 Hexo（4000）
+npm run upgrade:check               # 依赖可升级检查（不改文件）
+npm run upgrade                     # 依赖自动升级 + 验证 + 失败回滚
 ```
 
 - **依赖升级**：修改 `package.json` 后执行 `npm install`（重新装配 `vendor/` 符号链接）；CI/部署环境使用 `npm ci` 严格按锁文件重建。
@@ -301,6 +322,12 @@ A：gzip 压缩的 tar 包，文件名为 `*.tar.gz`。
 **Q7：自动保存多久一次？**
 A：默认 3600 秒，可在 `source/md_editor/index.html` 的 `DEFAULT_AUTOSAVE_INTERVAL` 调整。
 
+**Q8：重建容器后 4000 端口返回 502？**
+A：Hexo 8 首次启动需要渲染全站，等待约 30–60 秒即可；`docker logs <容器名>` 看到 `Hexo is running at http://localhost:4000/` 即就绪。
+
+**Q9：升级镜像后编辑器还是旧界面、新功能没生效？**
+A：多半是把整个 `source` 目录或 `node_modules` 挂进了容器，遮住了镜像内新版文件；按上文只挂 `_posts` 与 `_config*.yml` 即可（`md_editor/`、`md-editor-rt/`、`source/IMG` 软链均由镜像提供）。
+
 ---
 
 ## 📅 更新日志 (Recent Updates)
@@ -316,7 +343,10 @@ A：默认 3600 秒，可在 `source/md_editor/index.html` 的 `DEFAULT_AUTOSAVE
 - **启动器优化**：`start.js` 端口清理改为先 `SIGTERM` 后 `SIGKILL`。
 - **配置修复**：`_config.yml` tab 缩进修复；`exclude` 精简；`public/` 产物优化。
 - **移除冗余**：删除过时 `yarn.lock`；`npm run check` 纳入标准构建检查。
-- **文档**：重写 README，补齐本地运行、双编辑器、资源路径与安全说明。
+- **媒体路径修复**：编辑器写入 md 的图片/视频链接统一为站点相对路径（`IMG/x.png`、`<文章名>/x.png`），Hexo 渲染阶段由 `scripts/media-relative-path.js` 补成站点根绝对路径；保存时视频引用重写为 `<文章名>/<文件名>` 并同步 front-matter `title`；新增 `source/IMG -> _posts/IMG` 与 `source/md-editor-rt/public/uploads -> _posts` 软链。
+- **依赖自动升级**：新增 `tools/upgrade.mjs`（`npm run upgrade` / `upgrade:check`），升级 hexo / butterfly / hexo-* 插件与后端依赖并更新 `md-editor-rt` importmap 版本，自动验证（audit、build 产物、媒体路径探针、esm 可达）失败自动回滚。
+- **Docker 多架构镜像**：`latest` 改为 `linux/amd64 + linux/arm64` 多架构 OCI index（Node 20.20.2 / Hexo 8.1.2 / Butterfly 5.7.3 / md-editor-rt 6.5.6），`docker pull` 自动匹配架构。
+- **文档**：重写 README，补齐本地运行、双编辑器、资源路径、安全说明、Docker 升级与自动升级命令。
 
 </details>
 
