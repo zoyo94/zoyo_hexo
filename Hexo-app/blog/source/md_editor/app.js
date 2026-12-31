@@ -6,7 +6,8 @@ const os = require('os'); // Add os module for temporary file handling
 const cors = require('cors');
 const tar = require('tar');
 const winston = require('winston');
-const { exec, spawn } = require('child_process');
+const { spawn } = require('child_process');
+const { Readable } = require('stream'); // tar 8 returns a Web ReadableStream
 const FileUtils = require('./utils/file-utils');
 
 
@@ -38,18 +39,23 @@ const setProcessingStatus = (isProcessing, operation = '') => {
 };
 
 
-// 定义博客文章目录的绝对路径
-// __dirname 是 /root/Hexo-app-imzbf/blog/source/md_editor
-// Hexo 的 _posts 目录在 /root/Hexo-app-imzbf/blog/source/_posts
-const POSTS_DIR = path.resolve(__dirname, '..', '_posts');
-
 // 初始化工作目录
 process.chdir(CONFIG.WORK_DIR); // 切换到 public/uploads/，保持文件操作路径
 
 // 创建 Express 应用
 const app = express();
-app.use(cors());
-app.use(express.json({ type: 'application/json', charset: 'utf-8' }));
+
+// CORS 收敛：仅允许来自 4000 端口博客前端的跨域请求（不限主机名，便于局域网访问），
+// 以及不带 Origin 的请求（curl / 同源 / 服务端调用）。
+const ALLOWED_ORIGIN_RE = /^https?:\/\/[^\/:]+:4000$/i;
+const corsOriginDelegate = (origin, cb) => {
+    if (!origin || ALLOWED_ORIGIN_RE.test(origin)) return cb(null, true);
+    const err = new Error('不允许的跨域来源 (CORS origin denied)');
+    err.status = 403;
+    return cb(err);
+};
+app.use(cors({ origin: corsOriginDelegate }));
+app.use(express.json({ type: 'application/json', charset: 'utf-8', limit: '10mb' }));
 
 // 配置日志，存放在 md_editor/ 下，使用绝对路径
 const logger = winston.createLogger({
@@ -67,8 +73,25 @@ if (process.env.NODE_ENV !== 'production') {
     logger.add(new winston.transports.Console({ format: winston.format.simple() }));
 }
 
+// 上传类型黑名单：拦截可执行/脚本类扩展名，避免任意文件写入 _posts 后被 Hexo 发布。
+// 采用黑名单而非白名单，以保留现有的图片、视频、Markdown 等全部上传能力。
+const BLOCKED_EXTENSIONS = new Set([
+    '.js', '.mjs', '.cjs', '.html', '.htm', '.xhtml', '.php', '.phtml',
+    '.exe', '.dll', '.sh', '.bash', '.bat', '.cmd', '.ps1', '.vbs',
+    '.jsp', '.asp', '.aspx', '.py', '.pl', '.rb', '.jar', '.war'
+]);
+const defaultFileFilter = (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (BLOCKED_EXTENSIONS.has(ext)) {
+        const err = new Error(`不允许上传该类型的文件: ${ext}`);
+        err.status = 400;
+        return cb(err);
+    }
+    return cb(null, true);
+};
+
 // 创建 Multer 实例的通用配置 (改为diskStorage解决内存占用隐患)
-const createMulter = (fileSizeLimit, fileFilter) => multer({
+const createMulter = (fileSizeLimit, fileFilter = defaultFileFilter) => multer({
     storage: multer.diskStorage({
         destination: os.tmpdir(),
         filename: (req, file, cb) => {
@@ -408,9 +431,9 @@ const autoCleanHexo = () => {
                 stdio: 'pipe'
             });
 
-            // 捕获 hexo generate 的输出
+            // 仅调试级别记录逐行输出，避免 combined.log 被构建日志撑大
             hexoGenerateProcess.stdout.on('data', (data) => {
-                logger.info(`Hexo Generate stdout: ${data.toString().trim()}`);
+                logger.debug(`Hexo Generate stdout: ${data.toString().trim()}`);
             });
 
             hexoGenerateProcess.stderr.on('data', (data) => {
@@ -1109,7 +1132,7 @@ app.post('/tgz_download', noFileUpload.none(), async (req, res, next) => {
         const { directoryName, selectedFile, original_dir, markdownContent } = req.body;
         if (!directoryName || !original_dir) throw new Error('缺少必要参数: directoryName 或 original_dir');
 
-        const tarFileName = `${directoryName}.tar`;
+        const tarFileName = `${directoryName}.tar.gz`;
 
         // 确定要打包的文件列表
         const filesToPack = [];
@@ -1196,8 +1219,13 @@ app.post('/tgz_download', noFileUpload.none(), async (req, res, next) => {
             logger.error(`下载失败: ${err.message}`);
         });
 
-        // 直接将 tar 流传输给响应
-        tarStream.pipe(res);
+        // tar 8 返回 Web ReadableStream，转换为 Node 流后再 pipe
+        const nodeStream = Readable.fromWeb(tarStream);
+        nodeStream.on('error', (err) => {
+            logger.error(`打包流错误: ${err.message}`);
+            if (!res.headersSent) next(err); else res.destroy(err);
+        });
+        nodeStream.pipe(res);
 
         logger.info(`已导出: ${filesToPack.join(', ')} as ${tarFileName}`);
     } catch (err) {

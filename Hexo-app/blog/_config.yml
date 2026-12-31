@@ -31,8 +31,8 @@ code_dir: downloads/code
 i18n_dir: :lang
 # 跳过需要不需要渲染的文件或路径
 skip_render:
-	- "md_editor/**"
-	- "md-editor-rt/**"
+  - "md_editor/**"
+  - "md-editor-rt/**"
 # Writing
 new_post_name: :title.md # File name of new posts
 default_layout: post
@@ -99,6 +99,15 @@ pagination_dir: page
 ## include:/exclude: options only apply to the 'source/' folder
 include:
 exclude:
+  - "md_editor/node_modules/**"
+  - "md_editor/*.log"
+  - "md_editor/.git/**"
+  - "md_editor/editormd.amd.js"
+  - "md_editor/editormd.amd.min.js"
+  - "md_editor/editormd.js"
+  - "md_editor/src/**"
+  - "md-editor-rt/.git/**"
+  - "md-editor-rt/.husky/**"
 ignore:
 
 # Extensions

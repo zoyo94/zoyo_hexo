@@ -738,7 +738,7 @@ function downloadExportedFile(blob, fileName) {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${fileName}.tar`;
+    a.download = `${fileName}.tar.gz`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

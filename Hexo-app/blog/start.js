@@ -89,9 +89,21 @@ async function cleanupPorts() {
             });
 
             if (pid) {
-                console.log(`${colors.fgYellow}⚠️  端口 ${port} 已被进程 ${pid} 占用，正在强行清理...${colors.reset}`);
-                exec(`kill -9 ${pid}`);
-                await new Promise(r => setTimeout(r, 1500));
+                console.log(`${colors.fgYellow}⚠️  端口 ${port} 已被进程 ${pid} 占用，正在清理...${colors.reset}`);
+                // 先给进程 SIGTERM 自行收尾，最多等 3 秒；仍未退出才强制 SIGKILL
+                exec(`kill -TERM ${pid} 2>/dev/null || true`);
+                for (let i = 0; i < 6; i++) {
+                    await new Promise(r => setTimeout(r, 500));
+                    const stillAlive = await new Promise((resolve) => {
+                        exec(`lsof -ti :${port}`, (err, stdout) => resolve(stdout.trim()));
+                    });
+                    if (!stillAlive) break;
+                    if (i === 5) {
+                        console.log(`${colors.fgYellow}   未响应 SIGTERM，改用 SIGKILL...${colors.reset}`);
+                        exec(`kill -9 ${pid} 2>/dev/null || true`);
+                        await new Promise(r => setTimeout(r, 1500));
+                    }
+                }
             }
         } catch (e) {
             // 忽略错误

@@ -11,6 +11,9 @@ const ApiService = (function () {
     };
 
     const request = async (endpoint, options = {}) => {
+        // 慢接口（打包/清理/上传/保存）可能耗时较长，不设超时；其余请求 30s 兜底
+        const SLOW_ENDPOINTS = ['/clean_hexo', '/tgz_download', '/upimg', '/upload-folder', '/save_md'];
+        const getTimeoutMs = (endpoint) => SLOW_ENDPOINTS.some(p => endpoint.startsWith(p)) ? 0 : 30000;
         const url = endpoint.startsWith('http') ? endpoint : `${getBaseUrl()}${endpoint}`;
         
         const defaultOptions = {
@@ -28,8 +31,21 @@ const ApiService = (function () {
             options.body = JSON.stringify(options.body);
         }
 
+        const timeoutMs = getTimeoutMs(endpoint);
+        const controller = (timeoutMs > 0 && typeof AbortController !== 'undefined' && !options.signal)
+            ? new AbortController() : null;
+        const timerId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
         try {
-            const response = await fetch(url, { ...defaultOptions, ...options });
+            let response;
+            try {
+                response = await fetch(url, {
+                    ...defaultOptions, ...options,
+                    ...(controller ? { signal: controller.signal } : {})
+                });
+            } finally {
+                if (timerId) clearTimeout(timerId);
+            }
             
             if (!response.ok) {
                 const errorData = await response.json().catch(() => ({}));
@@ -43,6 +59,9 @@ const ApiService = (function () {
             }
             return response;
         } catch (error) {
+            if (error && error.name === 'AbortError') {
+                error = new Error(`请求超时 (${timeoutMs}ms): ${endpoint}`);
+            }
             console.error(`[ApiService Error] ${endpoint}:`, error);
             throw error;
         }
@@ -62,7 +81,7 @@ const ApiService = (function () {
         }),
 
         // UPLOAD Images/Videos
-        uploadImage: (formData) => request('/upload_image', {
+        uploadImage: (formData) => request('/upimg', {
             method: 'POST',
             body: formData
         }),
